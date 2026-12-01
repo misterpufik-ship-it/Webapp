@@ -360,6 +360,17 @@ function translate_openrouter_if_possible(string $draft, ?array $sender, ?array 
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 40,
     ]);
+    if (!empty($config['openrouter_proxy_start']) && function_exists('exec')) {
+        $proxyParts = parse_url((string) ($config['openrouter_proxy'] ?? ''));
+        if (($proxyParts['host'] ?? '') === '127.0.0.1') {
+            $socket = @fsockopen('127.0.0.1', (int) ($proxyParts['port'] ?? 19088), $socketErr, $socketMessage, 0.2);
+            if ($socket) fclose($socket);
+            elseif (is_file((string) $config['openrouter_proxy_start'])) {
+                exec('/bin/sh ' . escapeshellarg((string) $config['openrouter_proxy_start']) . ' >/dev/null 2>&1');
+                usleep(300000);
+            }
+        }
+    }
     if (!empty($config['openrouter_proxy'])) {
         curl_setopt($ch, CURLOPT_PROXY, (string) $config['openrouter_proxy']);
         curl_setopt($ch, CURLOPT_NOPROXY, '');
