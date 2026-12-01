@@ -1,4 +1,4 @@
-import { QUESTIONS, FORM_CHOICE_HINT } from "./questions.js?v=20261116c";
+import { QUESTIONS, FORM_CHOICE_HINT } from "./questions.js?v=20261201a";
 import {
   appendTurn,
   callPartnerAs,
@@ -7,7 +7,7 @@ import {
   saveDialog,
   sanitizeRecipient,
   translateFeelings,
-} from "./translator.js?v=20261116c";
+} from "./translator.js?v=20261201a";
 
 const STORAGE_KEY = "couples_translator_profile_v1";
 const PAIR_STORAGE_KEY = "couples_translator_pair_v1";
@@ -34,9 +34,9 @@ const state = {
 
 function allSteps() {
   const steps = [];
-  QUESTIONS.blockIntro.forEach((q, i) => steps.push({ block: "P", index: i, q }));
+
   QUESTIONS.blockA.forEach((q, i) => steps.push({ block: "A", index: i, q }));
-  QUESTIONS.blockB.forEach((q, i) => steps.push({ block: "B", index: i, q }));
+
   QUESTIONS.blockNick.forEach((q, i) => steps.push({ block: "N", index: i, q }));
   return steps;
 }
@@ -412,14 +412,13 @@ function escapeHtml(value) {
 }
 
 function isQuestionnaireComplete() {
-  return Boolean(
-    state.answers.intro?.P0_gender &&
-      state.answers.intro?.P0_age &&
-      state.answers.intro?.P0_zodiac &&
-      state.answers.nicknames?.call_partner &&
-      state.answers.nicknames?.partner_calls_me &&
-      state.answers.blockA?.A1_upset_need,
-  );
+  return Boolean(state.answers.nicknames?.call_partner && state.answers.nicknames?.partner_calls_me) &&
+    QUESTIONS.blockA.every(q => {
+      const value = state.answers.blockA[q.id];
+      if (q.type === "text") return typeof value === "string" && value.trim().length > 0;
+      const parsed = parseChoiceStored(value, false);
+      return parsed.selected.length > 0 || Boolean(parsed.custom.trim());
+    });
 }
 
 function senderProfile() {
@@ -911,9 +910,8 @@ async function fetchPartnerContext() {
     if (Array.isArray(data.dialog) && data.dialog.length) {
       saveDialog(data.dialog, pairDialogId());
     }
-    if (data.recipient) {
-      state.partnerProfile = sanitizeRecipient(data.recipient);
-    }
+    renderMessages(data.messages || []);
+    state.partnerProfile = data.recipient ? sanitizeRecipient(data.recipient) : null;
     return data;
   } catch {
     return null;
@@ -968,19 +966,17 @@ function showResult(result) {
           <p class="variant-label">${v.label}${recLabel}</p>
           <p class="variant-text">${escapeHtml(result.messages[v.key])}</p>
           <div class="nav-row">
-            <button type="button" class="secondary btn-copy-variant" data-text="${escapeAttr(result.messages[v.key])}">Скопировать</button>
+            <button type="button" class="secondary btn-copy-variant" data-text="${escapeAttr(result.messages[v.key])}">Выбрать и редактировать</button>
           </div>
         </div>`;
     })
     .join("");
   el("result-variants").querySelectorAll(".btn-copy-variant").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(btn.dataset.text || "");
-        btn.textContent = "Скопировано";
-      } catch {
-        btn.textContent = "Не вышло — выдели вручную";
-      }
+      el("approved-message").value = btn.dataset.text || "";
+      el("approval-card").classList.remove("hidden");
+      el("send-status").textContent = "Проверь: это твоя мысль и твоя просьба?";
+      el("approved-message").focus();
     });
   });
 }
@@ -1001,50 +997,69 @@ async function persistTurn(turn) {
   return turns;
 }
 
+let translationSession = null;
+let translating = false;
+let pendingSendId = null;
+
+function renderMessages(messages) {
+  el("pair-messages").innerHTML = messages.length ? messages.map(m => `<article class="turn"><p class="hint">${m.role === state.pair.role ? "Ты" : "Партнёр"} · ${escapeHtml(formatTime(m.at))}</p><p class="said">${escapeHtml(m.text)}</p></article>`).join("") : '<p class="hint">Здесь появятся только отправленные сообщения.</p>';
+}
+
+async function sendApproved() {
+  const text = el("approved-message").value.trim();
+  const status = el("send-status");
+  if (!text || !translationSession) return;
+  const button = el("btn-send-approved");
+  button.disabled = true;
+  pendingSendId ||= crypto.randomUUID();
+  try {
+    const {ok, data} = await apiPair({action: "send_message", code: state.pair.code, role: state.pair.role, session_id: translationSession, request_id: pendingSendId, text});
+    if (!ok) throw new Error(data.error || "Не удалось отправить");
+    status.textContent = "Сообщение отправлено партнёру.";
+    renderMessages(data.messages || []);
+    translationSession = null;
+    pendingSendId = null;
+    el("result-card").classList.add("hidden");
+    el("input-tell").value = "";
+  } catch (e) { status.textContent = `Не отправлено: ${e.message}. Можно повторить попытку.`; }
+  finally { button.disabled = false; }
+}
+
 async function runTranslate(clarify = "") {
+  if (translating) return;
   const err = el("translate-error");
   err.classList.add("hidden");
-  const draft = (el("input-tell").value || "").trim();
-  if (!draft) {
-    err.textContent = "Напиши, что хочешь сказать";
+  const draft = el("input-tell").value.trim();
+  if (!draft) return;
+  if (!state.pair.code || !state.pair.role) {
+    err.textContent = "Сначала свяжитесь кодом пары и заполните обе анкеты.";
     err.classList.remove("hidden");
     return;
   }
-
-  let result = null;
-  if (state.pair.code && state.pair.role) {
-    try {
-      const { ok, data } = await apiPair({
-        action: "translate",
-        code: state.pair.code,
-        role: state.pair.role,
-        draft,
-        clarify,
-      });
-      if (ok && data.result) result = data.result;
-    } catch {
-      /* fallback to local engine */
-    }
-  }
-  if (!result) {
-    result = translateFeelings({
-      draft,
-      sender: senderProfile(),
-      recipient: state.partnerProfile,
-      history: loadDialog(pairDialogId()),
-      clarify,
-    });
-  }
-  showResult(result);
-  if (!result.clarification_needed && result.messages?.primary) {
-    await persistTurn({
-      draft,
-      translated: result.messages[result.recommended] || result.messages.primary,
-      emotion: result.emotion,
-      nick: result.nick,
-    });
-    renderHistory(loadDialog(pairDialogId()));
+  translating = true;
+  el("btn-translate").disabled = true;
+  el("btn-clarify").disabled = true;
+  el("approval-card").classList.add("hidden");
+  el("result-card").classList.add("hidden");
+  translationSession = null;
+  pendingSendId = null;
+  try {
+    const {ok, data} = await apiPair({action: "translate", code: state.pair.code, role: state.pair.role, draft, clarify});
+    if (!ok || !data.result) throw new Error(data.error || "Перевод недоступен");
+    translationSession = data.session_id || null;
+    el("engine-status").textContent = data.engine === "local" ? "Сейчас доступен только исходный текст: ИИ недоступен. Его можно отредактировать перед отправкой." : "Выбери вариант и проверь смысл перед отправкой.";
+    showResult(data.result);
+  } catch (e) {
+    err.textContent = e.message;
+    err.classList.remove("hidden");
+  } finally {
+    translating = false;
+    el("btn-translate").disabled = false;
+    el("btn-clarify").disabled = false;
   }
 }
 
+el("btn-send-approved").addEventListener("click", () => void sendApproved());
+el("btn-refresh-messages").addEventListener("click", () => void fetchPartnerContext());
+el("approved-message").addEventListener("input", () => { pendingSendId = null; });
 init();

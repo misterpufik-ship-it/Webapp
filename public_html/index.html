@@ -10,7 +10,7 @@
     <div class="wrap">
       <header>
         <h1>Переводчик чувств</h1>
-        <p>Сначала анкета — потом перевод на язык, который партнёр реально услышит. Не «Настя», а «Жужу».</p>
+        <p>9 коротких шагов об общении. Затем — перевод, согласование и сообщение партнёру.</p>
         <p class="header-note">В вопросах с вариантами можно <strong>выбрать несколько</strong> и всегда есть поле для своего ответа.</p>
       </header>
       <nav id="main-tabs" class="tabs hidden">
@@ -130,7 +130,8 @@
           <p class="hint" id="translate-partner-status"></p>
         </div>
 
-        <div id="dialog-history" class="dialog-history" aria-live="polite"></div>
+        <div class="card"><h2>Ваша переписка</h2><div id="pair-messages" aria-live="polite"></div><button type="button" class="secondary" id="btn-refresh-messages">Обновить сообщения</button></div>
+        <div id="dialog-history" class="dialog-history hidden" aria-live="polite"></div>
 
         <div class="card">
           <label class="field-label" for="input-tell">Я хочу тебе сказать</label>
@@ -151,11 +152,18 @@
         </div>
 
         <div id="result-card" class="card hidden">
-          <p class="hint" id="result-meta"></p>
+          <p class="hint" id="engine-status"></p><p class="hint" id="result-meta"></p>
           <div id="result-variants"></div>
+        </div>
+        <div id="approval-card" class="card hidden">
+          <h2>Согласование сообщения</h2>
+          <label for="approved-message">Этот текст получит партнёр — можешь изменить его</label>
+          <textarea id="approved-message" rows="6" maxlength="2000"></textarea>
+          <p class="hint" id="send-status" role="status"></p>
+          <button type="button" class="primary" id="btn-send-approved">Подтвердить и отправить партнёру</button>
         </div>
       </section>
     </div>
-    <script type="module" src="js/app.js?v=20261116c"></script>
+    <script type="module" src="js/app.js?v=20261201a"></script>
   </body>
 </html>

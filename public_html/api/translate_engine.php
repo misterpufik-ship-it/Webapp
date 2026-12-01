@@ -63,7 +63,7 @@ function translate_sanitize_recipient(?array $profile): ?array
     }
     $q = is_array($profile['questionnaire'] ?? null) ? $profile['questionnaire'] : [];
     $blockA = is_array($q['block_a'] ?? null) ? $q['block_a'] : [];
-    unset($blockA['A6_hard_topics']);
+    unset($blockA['A6_hard_topics'], $blockA['A7_support_example']);
     $blockB = [];
     if (isset($q['block_b']['B1_duration_cohabitation'])) {
         $blockB['B1_duration_cohabitation'] = $q['block_b']['B1_duration_cohabitation'];
@@ -277,10 +277,23 @@ function translate_normalize_llm_result(array $result, string $nick, string $myN
             'variant_b' => (string) ($pm[2] ?? ($pm[0] ?? '')),
         ];
     }
+    if (!empty($result['clarification_needed']) && trim((string) ($result['clarification_question'] ?? '')) !== '') {
+        return ['clarification_needed' => true, 'clarification_question' => mb_substr((string) $result['clarification_question'], 0, 500), 'messages' => new stdClass()];
+    }
     $messages = $result['messages'] ?? null;
     if (!is_array($messages) || trim((string) ($messages['primary'] ?? '')) === '') {
         return null;
     }
+    $cleanMessages = [];
+    foreach (['primary', 'variant_a', 'variant_b'] as $key) {
+        if (isset($messages[$key]) && is_string($messages[$key]) && trim($messages[$key]) !== '') {
+            if (mb_strlen($messages[$key]) > 2000) return null;
+            $cleanMessages[$key] = trim($messages[$key]);
+        }
+    }
+    if (empty($cleanMessages['primary'])) return null;
+    $result['messages'] = $cleanMessages;
+    if (!isset($cleanMessages[$result['recommended'] ?? ''])) $result['recommended'] = 'primary';
     $result['nick'] = (string) ($result['nick'] ?? $nick);
     $result['myNick'] = (string) ($result['myNick'] ?? $myNick);
     $result['clarification_needed'] = (bool) ($result['clarification_needed'] ?? false);
@@ -307,7 +320,7 @@ function translate_openrouter_if_possible(string $draft, ?array $sender, ?array 
     $myNick = (string) (translate_nicknames($sender)['partner_calls_me'] ?? '');
     $recipientSafe = translate_sanitize_recipient($recipient);
     $historyBits = array_map(static function ($t) {
-        return ['draft' => $t['draft'] ?? '', 'translated' => $t['translated'] ?? ''];
+        return ['text' => $t['translated'] ?? '', 'role' => $t['role'] ?? 'unknown'];
     }, array_slice($history, -8));
 
     $payload = [
@@ -317,7 +330,7 @@ function translate_openrouter_if_possible(string $draft, ?array $sender, ?array 
         'messages' => [
             [
                 'role' => 'system',
-                'content' => 'Ты — переводчик чувств для пары. Не судья и не терапевт. Не используй стереотипы по полу. Знак зодиака не используй в тексте сообщения. Называй получателя личным обращением (прозвище вроде «Жужу»), не паспортным именем. Не меняй цель отправителя. Если черновик слишком короткий или неясный — clarification_needed=true и один clarification_question. Иначе напиши 3 варианта текста для партнёра: primary (основной), variant_a (прямее и конкретнее), variant_b (мягче, я-сообщения). Ответ строго JSON: emotion, need, clarification_needed, clarification_question, messages{primary,variant_a,variant_b}, recommended, actions, styleNotes, safety_flags, nick, myNick.',
+                'content' => 'Ты — переводчик чувств для пары. Не судья и не терапевт. Сначала выдели смысл, потребность, просьбу и границы автора. Анкета отправителя — только контекст, текущий текст важнее. Анкета получателя меняет только форму, длину, прямоту и порядок объяснения, но не потребность автора. Не подставляй потребности получателя вместо желаний автора. Не выдумывай события, сроки, обещания, признание вины и мотивы. Сохраняй инициативу, ответственность, срочность и твёрдость границ. Никакого давления, вины или сглаживания угроз. Приватные ответы не цитируй. Профили — самоописания, не диагнозы. Проверь сохранность смысла во всех вариантах. История содержит только отправленные тексты, но не доказывает согласие получателя. Не используй стереотипы по полу. Знак зодиака не используй в тексте сообщения. Называй получателя личным обращением (прозвище вроде «Жужу»), не паспортным именем. Не меняй цель отправителя. Если черновик слишком короткий или неясный — clarification_needed=true и один clarification_question. Иначе напиши 3 варианта текста для партнёра: primary (основной), variant_a (прямее и конкретнее), variant_b (мягче, я-сообщения). Ответ строго JSON: emotion, need, clarification_needed, clarification_question, messages{primary,variant_a,variant_b}, recommended, actions, styleNotes, safety_flags, nick, myNick.',
             ],
             [
                 'role' => 'user',
@@ -326,6 +339,7 @@ function translate_openrouter_if_possible(string $draft, ?array $sender, ?array 
                     'clarify' => $clarify,
                     'address_as' => $nick,
                     'sender_called' => $myNick,
+                    'sender_context' => ['block_a' => translate_block_a($sender)],
                     'recipient_style' => $recipientSafe,
                     'dialog_memory' => $historyBits,
                 ], JSON_UNESCAPED_UNICODE),

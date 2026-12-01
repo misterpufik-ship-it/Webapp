@@ -4,6 +4,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/pair_storage.php';
 require_once __DIR__ . '/dialog_storage.php';
 require_once __DIR__ . '/translate_engine.php';
+require_once __DIR__ . '/workflow.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
@@ -194,7 +195,32 @@ if ($action === 'translate_context') {
         'pair' => pair_public_status($data),
         'recipient' => translate_sanitize_recipient(is_array($other) ? $other : null),
         'dialog' => dialog_load($code, $role),
+        'messages' => workflow_transaction($code, static function (&$state) { return $state['messages']; }),
     ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($action === 'send_message') {
+    $code = normalize_code((string) ($body['code'] ?? ''));
+    $role = (string) ($body['role'] ?? '');
+    $text = trim((string) ($body['text'] ?? ''));
+    $sessionId = (string) ($body['session_id'] ?? '');
+    $requestId = (string) ($body['request_id'] ?? '');
+    if (!$code || !in_array($role, ['owner', 'partner'], true) || $text === '' || mb_strlen($text) > 2000 || !preg_match('/^[a-zA-Z0-9-]{16,80}$/', $requestId)) {
+        http_response_code(400); echo json_encode(['ok' => false, 'error' => 'Некорректное сообщение']); exit;
+    }
+    $pair = pair_load($code);
+    if (!$pair || !workflow_ready($pair['owner_profile'] ?? null) || !workflow_ready($pair['partner_profile'] ?? null)) {
+        http_response_code(409); echo json_encode(['ok' => false, 'error' => 'Сначала заполните обе анкеты'], JSON_UNESCAPED_UNICODE); exit;
+    }
+    try {
+        $result = workflow_transaction($code, static function (&$state) use ($role, $sessionId, $requestId, $text) {
+            return workflow_send($state, $role, $sessionId, $requestId, $text);
+        });
+        echo json_encode(['ok' => true] + $result, JSON_UNESCAPED_UNICODE);
+    } catch (RuntimeException $e) {
+        http_response_code(409); echo json_encode(['ok' => false, 'error' => 'Отправка не подтверждена: ' . $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
     exit;
 }
 
@@ -237,10 +263,27 @@ if ($action === 'translate') {
     $sender = $role === 'owner' ? ($data['owner_profile'] ?? null) : ($data['partner_profile'] ?? null);
     $recipientRaw = $role === 'owner' ? ($data['partner_profile'] ?? null) : ($data['owner_profile'] ?? null);
     $recipient = translate_sanitize_recipient(is_array($recipientRaw) ? $recipientRaw : null);
-    $history = dialog_load($code, $role);
+    if (mb_strlen($draft) > 2000 || mb_strlen($clarify) > 2000) {
+        http_response_code(400); echo json_encode(['ok' => false, 'error' => 'Максимум 2000 символов'], JSON_UNESCAPED_UNICODE); exit;
+    }
+    if (!workflow_ready($data['owner_profile'] ?? null) || !workflow_ready($data['partner_profile'] ?? null)) {
+        http_response_code(409); echo json_encode(['ok' => false, 'error' => 'Сначала заполните обе анкеты'], JSON_UNESCAPED_UNICODE); exit;
+    }
+    $delivered = workflow_transaction($code, static function (&$state) { return array_slice($state['messages'], -8); });
+    $history = array_map(static function ($m) { return ['draft' => '', 'translated' => $m['text'], 'role' => $m['role']]; }, $delivered);
     $llm = translate_openrouter_if_possible($draft, is_array($sender) ? $sender : null, $recipient, $history, $clarify);
-    $result = $llm ?? translate_feelings($draft, is_array($sender) ? $sender : null, $recipient, $history, $clarify);
-    echo json_encode(['ok' => true, 'result' => $result, 'engine' => $llm ? 'deepseek-openrouter' : 'local'], JSON_UNESCAPED_UNICODE);
+    // Without a model, keep the author's text instead of inventing a need.
+    $result = $llm ?? ['clarification_needed' => false, 'messages' => ['primary' => trim($draft . ($clarify !== '' ? "\n" . $clarify : ''))], 'recommended' => 'primary', 'emotion' => '', 'need' => '', 'styleNotes' => 'Исходный текст без ИИ-адаптации'];
+    $sessionId = null;
+    if (empty($result['clarification_needed'])) {
+        $sessionId = bin2hex(random_bytes(16));
+        workflow_transaction($code, static function (&$state) use ($sessionId, $role) {
+            $state['sessions'][$sessionId] = ['role' => $role, 'status' => 'preview', 'at' => gmdate('c')];
+            $state['sessions'] = array_slice($state['sessions'], -100, null, true);
+            return [];
+        });
+    }
+    echo json_encode(['ok' => true, 'result' => $result, 'session_id' => $sessionId, 'engine' => $llm ? 'deepseek-openrouter' : 'local'], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

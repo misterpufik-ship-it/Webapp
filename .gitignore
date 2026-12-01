@@ -5,3 +5,4 @@ deploy/beget-ssh.local.env
 *.log
 public_html/api/storage/pairs/*.json
 public_html/api/storage/dialogs/*.json
+public_html/api/storage/workflow/*.json
