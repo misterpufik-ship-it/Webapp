@@ -1,0 +1,112 @@
+[
+  {
+    "file": "assets/dinner.png",
+    "source": "built-in image_gen",
+    "purpose": "Hero and date card photography"
+  },
+  {
+    "file": "reference.png",
+    "source": "user supplied",
+    "purpose": "Style reference"
+  },
+  {
+    "file": "assets/icons/arrow-left.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "arrow-left"
+  },
+  {
+    "file": "assets/icons/arrow-right.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "arrow-right"
+  },
+  {
+    "file": "assets/icons/calendar.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "calendar"
+  },
+  {
+    "file": "assets/icons/chevron.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "chevron"
+  },
+  {
+    "file": "assets/icons/city.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "city"
+  },
+  {
+    "file": "assets/icons/clock.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "clock"
+  },
+  {
+    "file": "assets/icons/close.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "close"
+  },
+  {
+    "file": "assets/icons/gift.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "gift"
+  },
+  {
+    "file": "assets/icons/heart.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "heart"
+  },
+  {
+    "file": "assets/icons/home.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "home"
+  },
+  {
+    "file": "assets/icons/mood-calm.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "mood-calm"
+  },
+  {
+    "file": "assets/icons/mood-good.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "mood-good"
+  },
+  {
+    "file": "assets/icons/mood-great.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "mood-great"
+  },
+  {
+    "file": "assets/icons/mood-sad.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "mood-sad"
+  },
+  {
+    "file": "assets/icons/mood-tired.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "mood-tired"
+  },
+  {
+    "file": "assets/icons/more.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "more"
+  },
+  {
+    "file": "assets/icons/refresh.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "refresh"
+  },
+  {
+    "file": "assets/icons/send.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "send"
+  },
+  {
+    "file": "assets/icons/sparkles.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "sparkles"
+  },
+  {
+    "file": "assets/icons/user.svg",
+    "source": "original SVG authored for this kit",
+    "purpose": "user"
+  }
+]

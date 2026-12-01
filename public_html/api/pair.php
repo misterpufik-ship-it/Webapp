@@ -5,11 +5,12 @@ require_once __DIR__ . '/pair_storage.php';
 require_once __DIR__ . '/dialog_storage.php';
 require_once __DIR__ . '/translate_engine.php';
 require_once __DIR__ . '/workflow.php';
+require_once __DIR__ . '/accounts.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
+header('Access-Control-Allow-Headers: Content-Type, X-Account-Token');
+header('Cache-Control: no-store');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -48,6 +49,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         echo json_encode(['ok' => false, 'error' => 'bad_code'], JSON_UNESCAPED_UNICODE);
         exit;
     }
+    try {
+        account_transaction(function (&$accounts) use ($code) { account_authorize_pair($accounts, account_require($accounts), $code); });
+    } catch (RuntimeException $e) {
+        http_response_code(403); echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE); exit;
+    }
+    $pairRequestLock = account_pair_lock($code);
     $data = pair_load($code);
     if ($data === null) {
         http_response_code(404);
@@ -74,69 +81,17 @@ if (!is_array($body)) {
 
 $action = (string) ($body['action'] ?? '');
 
-if ($action === 'create') {
-    $displayName = trim((string) ($body['display_name'] ?? ''));
-    if ($displayName === '') {
-        http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'no_name'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-
-    $requested = isset($body['code']) ? normalize_code((string) $body['code']) : null;
-
-    for ($try = 0; $try < 8; $try++) {
-        $code = $requested ?? random_code();
-        if (pair_mysql_code_taken($code)) {
-            if ($requested !== null) {
-                http_response_code(409);
-                echo json_encode(['ok' => false, 'error' => 'code_taken'], JSON_UNESCAPED_UNICODE);
-                exit;
-            }
-            continue;
-        }
-
-        $data = pair_create_record($code, $displayName);
-        if ($data !== null) {
-            echo json_encode(['ok' => true, 'pair' => pair_public_status($data)], JSON_UNESCAPED_UNICODE);
-            exit;
-        }
-        break;
-    }
-
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'create_failed'], JSON_UNESCAPED_UNICODE);
-    exit;
+try {
+    if ($action === 'join') account_join_limit();
+    $accountResult = account_pair_request($body);
+    if ($accountResult !== null) { echo json_encode($accountResult, JSON_UNESCAPED_UNICODE); exit; }
+} catch (RuntimeException $e) {
+    http_response_code(403); echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE); exit;
+} catch (Throwable $e) {
+    http_response_code(503); echo json_encode(['ok' => false, 'error' => 'Сервис временно недоступен.'], JSON_UNESCAPED_UNICODE); exit;
 }
 
-if ($action === 'join') {
-    $code = normalize_code((string) ($body['code'] ?? ''));
-    $displayName = trim((string) ($body['display_name'] ?? ''));
-    if ($code === null || $displayName === '') {
-        http_response_code(400);
-        echo json_encode(['ok' => false, 'error' => 'bad_request'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-    $data = pair_load($code);
-    if ($data === null) {
-        http_response_code(404);
-        echo json_encode(['ok' => false, 'error' => 'not_found'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-    if (!empty($data['partner_name']) && strcasecmp((string) $data['partner_name'], $displayName) !== 0) {
-        http_response_code(409);
-        echo json_encode(['ok' => false, 'error' => 'partner_taken'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-    $data['partner_name'] = $displayName;
-    $data['updated_at'] = gmdate('c');
-    if (!pair_save($data)) {
-        http_response_code(500);
-        echo json_encode(['ok' => false, 'error' => 'write_failed'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-    echo json_encode(['ok' => true, 'pair' => pair_public_status($data)], JSON_UNESCAPED_UNICODE);
-    exit;
-}
+$pairRequestLock = account_pair_lock((string)($body['code'] ?? ''));
 
 if ($action === 'save_profile') {
     $code = normalize_code((string) ($body['code'] ?? ''));

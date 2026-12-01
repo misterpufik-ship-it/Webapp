@@ -7,7 +7,7 @@ function element(id) {
   if (!elements.has(id)) elements.set(id, {value:'', textContent:'', innerHTML:'', disabled:false, classList:{add(){},remove(){},toggle(){}}, addEventListener(){},querySelectorAll(){return []},focus(){}});
   return elements.get(id);
 }
-const ctx = {console, document:{getElementById:element}, crypto:require('node:crypto').webcrypto, QUESTIONS:{blockA: Array.from({length:8},(_,i)=>({id:'A'+i,type:'multi'})),blockNick:[{}]}, fetch:async()=>({ok:true,json:async()=>({ok:true,messages:[]})})};
+const ctx = {console, Account:{headers:()=>({}), webInvite:()=>'', telegramInvite:()=>'', refresh:async()=>{}}, document:{getElementById:element}, crypto:require('node:crypto').webcrypto, QUESTIONS:{blockA: Array.from({length:8},(_,i)=>({id:'A'+i,type:'multi'})),blockNick:[{}]}, fetch:async()=>({ok:true,json:async()=>({ok:true,messages:[]})})};
 vm.createContext(ctx);vm.runInContext(source,ctx);
 assert.equal(vm.runInContext('allSteps().length',ctx),9);
 assert.equal(vm.runInContext('isQuestionnaireComplete()',ctx),false);

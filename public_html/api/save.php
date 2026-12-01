@@ -3,11 +3,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/pair_storage.php';
+require_once __DIR__ . '/accounts.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Save-Token');
+header('Access-Control-Allow-Headers: Content-Type, X-Save-Token, X-Account-Token');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -72,6 +72,15 @@ if ($pairRole !== '' && !in_array($pairRole, ['owner', 'partner'], true)) {
     $pairRole = '';
 }
 
+try {
+    account_transaction(function (&$accounts) use ($pairCode, $pairRole) {
+        account_authorize_pair($accounts, account_require($accounts), $pairCode, $pairRole);
+    });
+} catch (RuntimeException $e) {
+    http_response_code(403); echo json_encode(['ok' => false, 'error' => $e->getMessage()], JSON_UNESCAPED_UNICODE); exit;
+}
+
+$pairRequestLock = account_pair_lock($pairCode);
 $json = json_encode($data, JSON_UNESCAPED_UNICODE);
 if ($json === false) {
     http_response_code(500);

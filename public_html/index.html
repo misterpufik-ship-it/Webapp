@@ -2,9 +2,14 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <meta name="referrer" content="no-referrer" />
+    <script defer src="js/telegram.js?v=20261201b"></script>
     <title>Переводчик чувств</title>
-    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/style.css?v=20261201b" />
+  <link rel="stylesheet" href="css/atmospheric-evening.css?v=20261201a" />
+    <script defer src="js/atmospheric-evening.js?v=20261201a"></script>
   </head>
   <body>
     <div class="wrap">
@@ -13,6 +18,22 @@
         <p>9 коротких шагов об общении. Затем — перевод, согласование и сообщение партнёру.</p>
         <p class="header-note">В вопросах с вариантами можно <strong>выбрать несколько</strong> и всегда есть поле для своего ответа.</p>
       </header>
+      <section class="card" aria-label="Мой профиль">
+        <p class="section-title">Мой профиль · сайт и Telegram</p>
+        <p id="account-status" class="hint" role="status">Подключаем профиль…</p>
+        <div class="nav-row nav-row-tight">
+          <button type="button" class="secondary" id="btn-link-telegram" hidden>Привязать мой Telegram</button>
+          <button type="button" class="secondary" id="btn-browser-link" hidden>Открывать также на сайте</button>
+          <button type="button" class="secondary" id="btn-account-refresh" hidden>Проверить привязку</button>
+          <button type="button" class="secondary" id="btn-migrate-account" hidden>Сохранить анкету в новой паре</button>
+        </div>
+        <div id="account-confirm" hidden>
+          <p class="hint">Подтверди только свою личную ссылку. Для присоединения к партнёру используй приглашение пары.</p>
+          <button type="button" class="primary" id="btn-confirm-link">Подтвердить привязку</button>
+        </div>
+        <a id="account-private-link" class="invite-link" hidden rel="noreferrer"></a>
+        <button type="button" class="secondary" id="btn-copy-private-link" hidden>Скопировать личную ссылку</button>
+      </section>
       <nav id="main-tabs" class="tabs hidden">
         <button type="button" class="tab" id="tab-form" data-view="form">Анкета</button>
         <button type="button" class="tab" id="tab-translate" data-view="translate">Переводчик</button>
@@ -49,9 +70,12 @@
               <div class="invite-code" id="start-invite-code">——————</div>
               <p class="hint">Ссылка для партнёра (откроется анкета с кодом):</p>
               <code class="invite-link" id="start-invite-link"></code>
+              <p class="hint">Или пригласи партнёра в Telegram:</p>
+              <a class="invite-link" id="start-telegram-invite" rel="noreferrer"></a>
               <div class="nav-row nav-row-tight">
                 <button type="button" class="secondary" id="btn-copy-start-code">Копировать код</button>
                 <button type="button" class="secondary" id="btn-copy-start-link">Копировать ссылку</button>
+                <button type="button" class="secondary" id="btn-copy-start-telegram">Копировать приглашение в Telegram</button>
               </div>
             </div>
           </div>
@@ -100,9 +124,12 @@
             <div class="invite-code" id="done-invite-code">——————</div>
             <p class="hint" style="margin: 0.75rem 0 0.25rem">Ссылка — партнёр откроет анкету и сразу подставится код:</p>
             <code class="invite-link" id="done-invite-link"></code>
+            <p class="hint">Приглашение в Telegram:</p>
+            <a class="invite-link" id="done-telegram-invite" rel="noreferrer"></a>
             <div class="nav-row nav-row-tight">
               <button type="button" class="secondary" id="btn-copy-done-code">Копировать код</button>
               <button type="button" class="secondary" id="btn-copy-done-link">Копировать ссылку</button>
+              <button type="button" class="secondary" id="btn-copy-done-telegram">Копировать приглашение в Telegram</button>
             </div>
             <p id="done-pair-status" class="hint" style="margin-top: 0.65rem"></p>
           </div>
@@ -164,6 +191,6 @@
         </div>
       </section>
     </div>
-    <script type="module" src="js/app.js?v=20261201a"></script>
+    <script type="module" src="js/app.js?v=20261201b"></script>
   </body>
 </html>

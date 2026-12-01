@@ -1,4 +1,5 @@
 import { QUESTIONS, FORM_CHOICE_HINT } from "./questions.js?v=20261201a";
+import { Account } from "./account.js?v=20261201b";
 import {
   appendTurn,
   callPartnerAs,
@@ -111,6 +112,7 @@ function showStartFeedback(message, { ok = false, useError = false } = {}) {
 }
 
 function inviteUrl(code) {
+  if (Account.webInvite()) return Account.webInvite();
   const url = new URL(window.location.href);
   url.search = "";
   url.hash = "";
@@ -136,16 +138,17 @@ function stripJoinFromUrl() {
 async function apiPair(body) {
   const res = await fetch("api/pair.php", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: Account.headers(),
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
+  if (res.ok && data.ok && (body.action === "create" || body.action === "join")) await Account.refresh();
   return { ok: res.ok && data.ok, status: res.status, data };
 }
 
 async function fetchPairStatus(code) {
   try {
-    const res = await fetch(`api/pair.php?code=${encodeURIComponent(code)}`);
+    const res = await fetch(`api/pair.php?code=${encodeURIComponent(code)}`, {headers: Account.headers(), cache: "no-store"});
     const data = await res.json();
     if (data.ok && data.pair) return data.pair;
   } catch {
@@ -456,13 +459,26 @@ function showView(name) {
 
 function updateStartPairPanel() {
   const panel = el("start-code-panel");
-  if (!state.pair.code || state.pair.role !== "owner") {
+  if (!state.pair.code) {
     panel?.classList.add("hidden");
     return;
   }
   panel.classList.remove("hidden");
   el("start-invite-code").textContent = state.pair.code;
   el("start-invite-link").textContent = inviteUrl(state.pair.code);
+  updateTelegramInvites();
+}
+
+function updateTelegramInvites() {
+  for (const prefix of ["start", "done"]) {
+    const target = el(`${prefix}-telegram-invite`);
+    if (target) {
+      target.textContent = Account.telegramInvite() || "Создай пару, чтобы получить ссылку";
+      target.href = Account.telegramInvite() || "#";
+    }
+    const copy = el(`btn-copy-${prefix}-telegram`);
+    if (copy) copy.disabled = !Account.telegramInvite();
+  }
 }
 
 async function copyText(text, msgEl, okText) {
@@ -512,7 +528,22 @@ async function pushProfileToPair() {
   return { ok, pair: data.pair };
 }
 
+let profileSaveQueue = Promise.resolve();
+function saveProfileProgress() {
+  if (!Account.data?.pair || Account.data.pair.code !== state.pair.code) return;
+  const payload = buildExportPayload();
+  const key = `couples_pending_${payload.pair_code}_${payload.pair_role}`;
+  const encoded = JSON.stringify(payload);
+  localStorage.setItem(key, encoded);
+  profileSaveQueue = profileSaveQueue.then(async () => {
+    const result = await apiPair({action: "save_profile", code: payload.pair_code, role: payload.pair_role, display_name: payload.display_name, profile: payload});
+    if (!result.ok) throw new Error(result.data.error || "Нет соединения с сервером.");
+    if (localStorage.getItem(key) === encoded) localStorage.removeItem(key);
+  }).catch(error => Account.message(`Ответы сохранены в этом браузере. Синхронизация не завершена: ${error.message}`));
+}
+
 async function renderDone() {
+  await profileSaveQueue;
   el("done-name").textContent = state.displayName || "без имени";
 
   if (!state.pair.code) {
@@ -522,15 +553,15 @@ async function renderDone() {
     });
     if (created.ok && created.data.pair?.code) {
       state.pair.code = created.data.pair.code;
-      state.pair.role = "owner";
+      state.pair.role = created.data.pair.role || "owner";
       savePairLocal();
     }
-  } else {
-    await pushProfileToPair();
   }
+  await pushProfileToPair();
 
   el("done-invite-code").textContent = state.pair.code || "———";
   el("done-invite-link").textContent = state.pair.code ? inviteUrl(state.pair.code) : "—";
+  updateTelegramInvites();
 
   const roleText =
     state.pair.role === "partner"
@@ -549,7 +580,7 @@ async function saveToServer() {
   try {
     const res = await fetch("api/save.php", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: Account.headers(),
       body: JSON.stringify(payload),
     });
     const data = await res.json();
@@ -576,13 +607,17 @@ async function generatePairCode() {
     return;
   }
   if (state.pair.code && state.pair.role === "owner") {
+    if (!Account.data?.pair) {
+      showStartFeedback("Сначала сохрани старую анкету в новой паре кнопкой в блоке «Мой профиль».", {useError: true});
+      return;
+    }
     updateStartPairPanel();
     showStartFeedback("Код уже есть — отправь его партнёру ниже.", { ok: true });
     el("start-code-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     return;
   }
   const partnerCode = normalizeCodeInput(el("input-partner-code").value);
-  if (partnerCode) {
+  if (partnerCode || Account.pendingInvite) {
     showStartFeedback(
       "Ты ввёл код партнёра — нажми «Начать анкету», чтобы присоединиться, а не создавай новый код.",
       { useError: true },
@@ -610,7 +645,7 @@ async function generatePairCode() {
     }
     state.displayName = name;
     state.pair.code = code;
-    state.pair.role = "owner";
+    state.pair.role = created.data.pair.role || "owner";
     savePairLocal();
     saveLocal();
     updateStartPairPanel();
@@ -641,35 +676,41 @@ async function startForm() {
   const partnerCode = normalizeCodeInput(el("input-partner-code").value);
   state.displayName = name;
 
-  if (partnerCode) {
-    const check = await fetchPairStatus(partnerCode);
-    if (!check) {
-      err.textContent = "Код не найден. Проверь буквы/цифры или попроси партнёра создать новый.";
-      err.classList.remove("hidden");
-      return;
-    }
+  if (state.pair.code && !Account.data?.pair && !partnerCode && !Account.pendingInvite) {
+    err.textContent = "Сначала нажми «Сохранить анкету в новой паре» в блоке «Мой профиль» или открой новое приглашение партнёра.";
+    err.classList.remove("hidden");
+    return;
+  }
+
+  if (partnerCode || Account.pendingInvite) {
     const joined = await apiPair({
       action: "join",
       code: partnerCode,
+      invite: Account.pendingInvite,
       display_name: name,
     });
     if (!joined.ok) {
       err.textContent =
         joined.data?.error === "partner_taken"
           ? "По этому коду уже записан другой партнёр."
-          : "Не удалось привязаться по коду.";
+          : joined.data?.error || "Не удалось привязаться по коду.";
       err.classList.remove("hidden");
       return;
     }
-    state.pair.code = partnerCode;
-    state.pair.role = "partner";
+    state.pair.code = joined.data.pair.code;
+    state.pair.role = joined.data.pair.role || "partner";
+    Account.pendingInvite = "";
     stripJoinFromUrl();
   } else if (!state.pair.code) {
     const created = await apiPair({ action: "create", display_name: name });
     if (created.ok && created.data.pair?.code) {
       state.pair.code = created.data.pair.code;
-      state.pair.role = "owner";
+      state.pair.role = created.data.pair.role || "owner";
       updateStartPairPanel();
+    } else {
+      err.textContent = created.data?.error || "Не удалось создать пару. Попробуй ещё раз.";
+      err.classList.remove("hidden");
+      return;
     }
   } else if (!state.pair.role) {
     state.pair.role = "owner";
@@ -701,6 +742,8 @@ function nextStep() {
     return;
   }
   saveLocal();
+
+  saveProfileProgress();
 
   if (state.step >= allSteps().length - 1) {
     showView("done");
@@ -757,11 +800,15 @@ function importFile(file) {
         B4_partner_strengths: bb.B4_partner_strengths,
         B5_improve_one_month: bb.B5_improve_one_month,
       };
-      if (data.pair_code) {
+      if (data.pair_code && !Account.data?.pair) {
         state.pair.code = normalizeCodeInput(data.pair_code);
         state.pair.role = data.pair_role || state.pair.role;
       }
       saveLocal();
+      if (!Account.data?.pair) {
+        Account.legacy = {code: state.pair.code, role: state.pair.role, display_name: state.displayName, questionnaire: buildExportPayload().questionnaire};
+        el("btn-migrate-account").hidden = false;
+      }
       alert("Анкета загружена из файла");
     } catch {
       alert("Не удалось прочитать JSON");
@@ -770,10 +817,42 @@ function importFile(file) {
   reader.readAsText(file);
 }
 
-function init() {
+async function init() {
   loadLocal();
   loadPairLocal();
   repairPairState();
+
+  try {
+    const account = await Account.bootstrap({code: state.pair.code, role: state.pair.role, display_name: state.displayName, questionnaire: buildExportPayload().questionnaire});
+    if (account.pair) {
+      if (state.pair.code && (state.pair.code !== account.pair.code || state.pair.role !== account.pair.role)) {
+        localStorage.setItem(`couples_draft_backup_${state.pair.code}_${state.pair.role}`, JSON.stringify({displayName: state.displayName, answers: state.answers}));
+        state.answers = emptyAnswers();
+      }
+      state.pair = {code: account.pair.code, role: account.pair.role};
+      state.displayName = account.name;
+      const pending = JSON.parse(localStorage.getItem(`couples_pending_${state.pair.code}_${state.pair.role}`) || "null");
+      const q = pending?.questionnaire || account.profile?.questionnaire;
+      if (q) {
+        const bb = q.block_b || {};
+        state.answers = {intro: q.intro || {}, blockA: q.block_a || {}, nicknames: q.nicknames || {}, blockB: {
+          B1_duration: mapDurationBack(bb.B1_duration_cohabitation), B1_living: mapLivingBack(bb.B1_duration_cohabitation),
+          B2_frequent_disagreements: bb.B2_frequent_disagreements, B3_missing_now: bb.B3_missing_now,
+          B4_partner_strengths: bb.B4_partner_strengths, B5_improve_one_month: bb.B5_improve_one_month,
+        }};
+      }
+      savePairLocal();
+      saveLocal();
+    } else if (!state.displayName && account.name) {
+      state.displayName = account.name;
+    }
+    if (Account.pendingInvite) Account.message("Ты открыл(а) приглашение пары. Укажи имя и нажми «Начать анкету», чтобы присоединиться.");
+  } catch (error) {
+    el("account-status").textContent = error.message;
+    el("btn-begin").disabled = true;
+    el("btn-gen-code").disabled = true;
+    return;
+  }
 
   const join = parseJoinFromUrl();
   if (join) {
@@ -836,6 +915,10 @@ function init() {
   el("btn-translate")?.addEventListener("click", () => void runTranslate(""));
   el("btn-clarify")?.addEventListener("click", () => void runTranslate(el("input-clarify").value.trim()));
   el("btn-new-person").addEventListener("click", () => {
+    if (Account.data?.pair) {
+      alert("Этот профиль уже связан с парой. Партнёру нужно открыть приглашение на своём устройстве или в другом браузере.");
+      return;
+    }
     state.answers = emptyAnswers();
     state.step = 0;
     state.displayName = "";
@@ -861,12 +944,17 @@ function init() {
   el("btn-copy-done-link")?.addEventListener("click", () =>
     copyText(el("done-invite-link").textContent, el("done-pair-status"), "Ссылка скопирована"),
   );
+  for (const prefix of ["start", "done"]) {
+    el(`btn-copy-${prefix}-telegram`)?.addEventListener("click", () =>
+      copyText(Account.telegramInvite(), el(prefix === "start" ? "start-pair-msg" : "done-pair-status"), "Приглашение в Telegram скопировано"));
+  }
 
   el("import-file").addEventListener("change", (e) => {
     const f = e.target.files?.[0];
     if (f) importFile(f);
   });
   updateTabs();
+  if (Account.data?.pair && localStorage.getItem(`couples_pending_${state.pair.code}_${state.pair.role}`)) saveProfileProgress();
 }
 
 function formatTime(iso) {

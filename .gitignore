@@ -2,6 +2,8 @@ public_html/api/config.local.php
 public_html/api/openrouter.local.php
 .env
 deploy/beget-ssh.local.env
+deploy/telegram.local.env
+__pycache__/
 *.log
 public_html/api/storage/pairs/*.json
 public_html/api/storage/dialogs/*.json
