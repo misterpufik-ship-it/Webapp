@@ -360,8 +360,20 @@ function translate_openrouter_if_possible(string $draft, ?array $sender, ?array 
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_TIMEOUT => 40,
     ]);
+    if (!empty($config['openrouter_proxy'])) {
+        curl_setopt($ch, CURLOPT_PROXY, (string) $config['openrouter_proxy']);
+        curl_setopt($ch, CURLOPT_NOPROXY, '');
+    }
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 12);
     $raw = curl_exec($ch);
+    $httpStatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_errno($ch);
     curl_close($ch);
+    if ($curlError || $httpStatus < 200 || $httpStatus >= 300) {
+        // Never log credentials, provider bodies or private message contents.
+        error_log('weapp_openrouter transport_failure http=' . $httpStatus . ' curl=' . $curlError . ' proxy=' . (!empty($config['openrouter_proxy']) ? 'yes' : 'no'));
+        return null;
+    }
     if (!is_string($raw) || $raw === '') {
         return null;
     }
@@ -374,9 +386,12 @@ function translate_openrouter_if_possible(string $draft, ?array $sender, ?array 
         }
     }
     if (!is_array($result)) {
+        error_log('weapp_openrouter invalid_json');
         return null;
     }
-    return translate_normalize_llm_result($result, $nick, $myNick);
+    $normalized = translate_normalize_llm_result($result, $nick, $myNick);
+    if ($normalized === null) error_log('weapp_openrouter invalid_schema');
+    return $normalized;
 }
 
 function translate_openai_if_possible(string $draft, ?array $sender, ?array $recipient, array $history, string $clarify): ?array
